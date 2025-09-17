@@ -1,0 +1,192 @@
+# =======================
+# Bước 1: Upload & Giải nén dataset
+# =======================
+from google.colab import files
+import zipfile, os
+
+uploaded = files.upload()  # chọn file .zip (vd: data_vietnamese_money.zip)
+zip_path = next(iter(uploaded.keys()))
+
+extract_path = "/content/data_vietnamese_money"
+!rm -rf {extract_path}
+with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+    zip_ref.extractall(extract_path)
+
+print("✅ Giải nén xong vào:", extract_path)
+# =======================
+# Bước 2:
+# =======================
+class_base_path = os.path.join(extract_path)
+
+# Load the class names from the dataset metadata (assuming a file exists)
+# You might need to adjust the path and loading method based on the actual dataset structure.
+# This is a placeholder, replace with actual code to load class names.
+flower_names = [
+    "pink primrose", "snowdrop", "lily of the valley", "crocus", "iris",
+    "windflower", "tulip", "fritillary", "daffodil", "sunflower",
+    "daisy", "coltsfoot", "dandelion", "cowslip", "buttercup"
+]
+
+class_names = sorted([
+    name for name in os.listdir(class_base_path)
+    if os.path.isdir(os.path.join(class_base_path, name))
+])
+
+# Map the generic class names to flower names
+class_name_map = {}
+for i, name in enumerate(class_names):
+    # Assuming the class names are in the format 'class_001', 'class_002', etc.
+    # And they correspond to the order in flower_names
+    try:
+        class_index = int(name.split('_')[-1]) - 1 # Get the number and adjust for 0-based indexing
+        if 0 <= class_index < len(flower_names):
+             class_name_map[name] = flower_names[class_index]
+        else:
+            class_name_map[name] = name # Keep original if index is out of bounds
+    except (ValueError, IndexError):
+        class_name_map[name] = name # Keep original if format is unexpected
+
+
+print("Các mệnh giá tìm thấy (tên hoa):")
+for generic_name, flower_name in class_name_map.items():
+    print(f"{generic_name}: {flower_name}")
+# =======================
+# Bước 3: Load ảnh & tiền xử lý
+# =======================
+import cv2
+import numpy as np
+
+x_data, y_data = [], []
+
+for label, class_name in enumerate(class_names):
+    class_dir = os.path.join(class_base_path, class_name)
+    for root, dirs, files_in_dir in os.walk(class_dir):
+        for fname in files_in_dir:
+            if fname.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp')):
+                fpath = os.path.join(root, fname)
+                img = cv2.imread(fpath, cv2.IMREAD_GRAYSCALE)
+                if img is None:
+                    print(f"⚠️ Không đọc được ảnh: {fpath}")
+                    continue
+                # Resize ảnh về 128x64
+                img_resized = cv2.resize(img, (128, 64))
+                x_data.append(img_resized)
+                y_data.append(label)
+
+x_data = np.array(x_data, dtype="float32") / 255.0
+y_data = np.array(y_data, dtype="int")
+
+print("Dataset shape:", x_data.shape, y_data.shape)
+# =======================
+# Bước 3b: Hiển thị ảnh mẫu (giống Fashion-MNIST)
+# =======================
+import matplotlib.pyplot as plt
+import random
+
+# Hiển thị 1 ảnh ví dụ
+idx = 100
+plt.imshow(x_data[idx], cmap="gray")
+plt.title(f"Ví dụ: {class_names[y_data[idx]]}")
+plt.show()
+
+# Hiển thị nhiều ảnh từ mỗi mệnh giá
+plt.figure(figsize=(18, 20)) # Increased figure size to accommodate more rows
+images_per_class = 9 # Number of images to display per class
+total_classes = len(class_names)
+displayed_count = 0
+
+# Calculate the number of rows needed
+n_cols = images_per_class # 9 columns
+n_rows = (total_classes * images_per_class + n_cols - 1) // n_cols # Ceiling division to get enough rows for all images
+
+for label, class_name in enumerate(class_names):
+    class_indices = [i for i, l in enumerate(y_data) if l == label]
+    # Select random indices for each class, up to images_per_class
+    sample_indices = random.sample(class_indices, min(len(class_indices), images_per_class))
+
+    for idx in sample_indices:
+        # Calculate the subplot position
+        row_idx = displayed_count // n_cols
+        col_idx = displayed_count % n_cols
+        plt.subplot(n_rows, n_cols, displayed_count + 1)
+        plt.imshow(x_data[idx], cmap="gray", interpolation="none")
+        # Use the mapped flower names for the title
+        plt.title(f"{class_name_map[class_names[y_data[idx]]]}", fontsize=8)
+        plt.xticks([])
+        plt.yticks([])
+        displayed_count += 1
+
+
+plt.subplots_adjust(wspace=0.5, hspace=0.5)
+plt.show()
+# =======================
+# Bước 4: Reshape + One-hot
+# =======================
+from keras.utils import to_categorical
+
+# Thêm kênh ảnh (grayscale = 1 channel)
+x_data = x_data.reshape(x_data.shape[0], 64, 128, 1)
+y_data = to_categorical(y_data, num_classes=len(class_names))
+
+print("Dữ liệu sau khi reshape:", x_data.shape, y_data.shape)
+# =======================
+# Bước 5: Chia train/test
+# =======================
+from sklearn.model_selection import train_test_split
+
+x_train, x_test, y_train, y_test = train_test_split(
+    x_data, y_data, test_size=0.2, random_state=42, stratify=y_data
+)
+
+print("Train:", x_train.shape, y_train.shape)
+print("Test:", x_test.shape, y_test.shape)
+# =======================
+# Bước 6: Xây dựng ANN
+# =======================
+from keras.models import Sequential
+from keras.layers import Flatten, Dense, Dropout
+
+model = Sequential()
+# Replace Conv2D and MaxPooling2D with Flatten for ANN
+model.add(Flatten(input_shape=(64,128,1))) # Flatten the input images
+model.add(Dense(128, activation='relu')) # First hidden layer
+model.add(Dropout(0.5)) # Dropout layer for regularization
+model.add(Dense(len(class_names), activation='softmax')) # Output layer
+
+model.compile(optimizer="adam",
+              loss="categorical_crossentropy",
+              metrics=["accuracy"])
+
+model.summary()
+# =======================
+# Bước 7: Huấn luyện
+# =======================
+history = model.fit(
+    x_train, y_train,
+    epochs=200,
+    batch_size=64,
+    validation_data=(x_test, y_test)
+)
+from google.colab import files
+uploaded = files.upload()
+fname = next(iter(uploaded.keys()))
+
+img = cv2.imread(fname, cv2.IMREAD_GRAYSCALE)
+img_resized = cv2.resize(img, (128, 64))
+img_norm = img_resized.astype("float32")/255.0
+img_ready = img_norm.reshape(1, 64, 128, 1)
+
+# Load the saved model
+from keras.models import load_model
+model = load_model("flower_model.h5")
+
+
+preds = model.predict(img_ready)
+digit = class_name_map[class_names[np.argmax(preds)]]
+print("Dự đoán:", digit)
+
+import matplotlib.pyplot as plt
+plt.imshow(img_norm, cmap="gray")
+plt.title(f"Predict: {digit}")
+plt.axis("off")
+plt.show()
