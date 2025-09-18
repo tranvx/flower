@@ -142,23 +142,23 @@ print("Train:", x_train.shape, y_train.shape)
 print("Test:", x_test.shape, y_test.shape)
 # =======================
 # Bước 6: Xây dựng ANN
-# =======================
+
 from keras.models import Sequential
-from keras.layers import Flatten, Dense, Dropout
+from keras.layers import Dense
+from keras.layers import Dropout # Import Dropout layer
 
 model = Sequential()
-# Replace Conv2D and MaxPooling2D with Flatten for ANN
-model.add(Flatten(input_shape=(64,128,1))) # Flatten the input images
-model.add(Dense(128, activation='relu')) # First hidden layer
-model.add(Dropout(0.5)) # Dropout layer for regularization
-model.add(Dense(len(class_names), activation='softmax')) # Output layer
+model.add(Dense(512, activation='relu', input_shape=(784,)))
+model.add(Dropout(0.3)) # Added Dropout layer
+model.add(Dense(256, activation='relu')) # Added Dense layer
+model.add(Dropout(0.3)) # Added Dropout layer
+model.add(Dense(len(class_names), activation='softmax')) # Output layer with correct number of classes
 
-model.compile(optimizer="adam",
-              loss="categorical_crossentropy",
-              metrics=["accuracy"])
+model.compile(optimizer="rmsprop",
+                loss="categorical_crossentropy",
+                metrics=["accuracy"])
 
-model.summary()
-# =======================
+  model.summary()========
 # Bước 7: Huấn luyện
 # =======================
 history = model.fit(
